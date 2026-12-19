@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Suratına Racon</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@500;700&display=swap&subset=latin-ext" rel="stylesheet">
+<style>
+  :root {
+    --asfalt: #1d1e21;
+    --beton: #2c2d31;
+    --tabela: #ffcf1f;
+    --kirmizi: #e5402e;
+    --kemik: #efe8d8;
+    --soluk: #9a968b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--asfalt); color: var(--kemik); }
+  body {
+    font-family: "Archivo", "Segoe UI", Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 14px 40px;
+  }
+  header { width: 100%; max-width: 900px; margin-bottom: 14px; }
+  h1 {
+    font-family: "Archivo Black", Impact, "Arial Black", sans-serif;
+    font-size: clamp(2.2rem, 8vw, 4.4rem);
+    line-height: 0.95;
+    margin: 0;
+    letter-spacing: -0.02em;
+    color: var(--tabela);
+    transform: rotate(-1.5deg);
+    transform-origin: left center;
+    text-shadow: 3px 3px 0 var(--kirmizi);
+  }
+  header p { margin: 12px 0 0; color: var(--soluk); max-width: 52ch; }
+
+  .sahne {
+    position: relative;
+    width: 100%;
+    max-width: 900px;
+    aspect-ratio: 4 / 3;
+    background: var(--beton);
+    border: 4px solid var(--tabela);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .sahne video, .sahne canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+  }
+  video { transform: scaleX(-1); }
+  video.arka { transform: none; }
+
+  .perde {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; padding: 24px; text-align: center;
+    background: var(--beton);
+  }
+  .perde.gizli { display: none; }
+  .perde strong {
+    font-family: "Archivo Black", Impact, sans-serif;
+    font-size: clamp(1.2rem, 4vw, 1.8rem);
+    font-weight: 400;
+  }
+
+  button {
+    font: inherit;
+    font-family: "Archivo Black", Impact, sans-serif;
+    font-size: 1rem;
+    background: var(--tabela);
+    color: var(--asfalt);
+    border: 0;
+    border-radius: 3px;
+    padding: 12px 22px;
+    cursor: pointer;
+    box-shadow: 4px 4px 0 var(--kirmizi);
+  }
+  button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--kirmizi); }
+  button:focus-visible { outline: 3px solid var(--kemik); outline-offset: 3px; }
+  button.ikincil { background: transparent; color: var(--kemik); box-shadow: none; border: 2px solid var(--soluk); }
+
+  .alt {
+    width: 100%; max-width: 900px;
+    display: flex; flex-wrap: wrap; gap: 12px;
+    align-items: center; justify-content: space-between;
+    margin-top: 14px;
+  }
+  .kontroller { display: flex; flex-wrap: wrap; gap: 10px; }
+  .kontroller[hidden] { display: none; }
+  .kontroller button { font-size: 0.9rem; padding: 9px 14px; }
+  #durum { margin: 0; color: var(--soluk); min-height: 1.4em; }
+  #durum.hata { color: var(--kirmizi); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Suratına<br>racon</h1>
+  <p>Kamerayı aç, suratını göster. Yüzündeki ifadeye bakıp sana racon keser. Birden fazla kişi olursa herkese ayrı ayrı.</p>
+</header>
+
+<div class="sahne" id="sahne">
+  <video id="video" playsinline muted></video>
+  <canvas id="tuval"></canvas>
+  <div class="perde" id="perde">
+    <strong>Önce kamerayı açman lazım abi.</strong>
+    <button id="basla">Kamerayı aç</button>
+  </div>
+</div>
+
+<div class="alt">
+  <p id="durum" role="status">Hazır, bekliyorum.</p>
+  <div class="kontroller" id="kontroller" hidden>
+    <button class="ikincil" id="fotoAc" aria-pressed="true">Foto yüzü: açık</button>
+    <button class="ikincil" id="fotoSec">Foto seç</button>
+    <button class="ikincil" id="cevir">Kamerayı çevir</button>
+    <input type="file" id="dosya" accept="image/*" hidden>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+(function () {
+  var AGIRLIK_URL = "https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights";
+
+  var video = document.getElementById("video");
+  var tuval = document.getElementById("tuval");
+  var ctx = tuval.getContext("2d");
+  var perde = document.getElementById("perde");
+  var durum = document.getElementById("durum");
+  var baslaBtn = document.getElementById("basla");
+  var cevirBtn = document.getElementById("cevir");
+  var kontroller = document.getElementById("kontroller");
+  var fotoAcBtn = document.getElementById("fotoAc");
+  var fotoSecBtn = document.getElementById("fotoSec");
+  var dosya = document.getElementById("dosya");
+
+  // Yüzlerin üstüne konacak foto (varsayılan: gönderdiğin fotodan kesilen yüz)
+  var yuzFoto = new Image();
+  yuzFoto.src = "data:image/jpeg;base64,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";
+  var fotoAcik = true;
+
+  var ISIMLER = {
+    neutral: "Suratsız", happy: "Neşeli", sad: "Üzgün", angry: "Kızgın",
+    fearful: "Korkmuş", disgusted: "Tiksinmiş", surprised: "Şaşkın"
+  };
+
+  var LAFLAR = {
+    neutral: [
+      "Ne bakıyon ulan öyle suratsız suratsız?",
+      "Yüzün taş gibi lan, ne düşünüyon?",
+      "Konuş lan, dilini mi yuttun?",
+      "Bakışlar yerinde, racon tamam abi."
+    ],
+    happy: [
+      "Ne gülüyon hıyar, şaka mı yapıyoz burada?",
+      "Bu neşe nereden, hayırdır kerata?",
+      "Gül gül, ama racon bende kalsın.",
+      "Tatlı tatlı sırıtma lan, kanıma giriyon."
+    ],
+    sad: [
+      "Ağlama lan, erkek adam dik durur.",
+      "Surat asıldı, kim dokundu sana, söyle.",
+      "Bu surat da ne öyle, düzel ulan.",
+      "Mendil mi lazım zıpçıktı, ver de uzatayım."
+    ],
+    angry: [
+      "Sakin ol aslanım, burası tahta kılıç yeri değil.",
+      "Kime kızıyon lan, göstereyim ben sana!",
+      "Kaşlar çatıldı, ortam gerildi ulan.",
+      "Dişini sıkma lan, çenen kırılır."
+    ],
+    fearful: [
+      "Korkma lan, ısırmam, yeminle.",
+      "Titriyon mu hıyar? Racon kesemeyeceksen girme.",
+      "Ne korkuyon, hayalet mi gördün?",
+      "Rengin attı kerata, otur bi su iç."
+    ],
+    disgusted: [
+      "Ne buruşturuyon suratı, kokan sen misin?",
+      "Beğenmediysen çık git abi, kapı orda.",
+      "Ağzını bozma, bozarım ben de.",
+      "O ne surat lan, limon mu yedin?"
+    ],
+    surprised: [
+      "Ne şaşırıyon lan, yeni mi gördün hıyar?",
+      "Çenen düştü, topla şunu abi.",
+      "Hayırdır kerata, ağzın açık kaldı.",
+      "Gözlerini devirme, yerinde dursun."
+    ]
+  };
+
+  var yonlenme = "user";
+  var akim = null;
+  var modelHazir = false;
+  var calisiyor = false;
+  var yuzler = []; // her yüz için sabit tutulan durum
+
+  function rastgele(dizi, haric) {
+    if (dizi.length === 1) return dizi[0];
+    var s;
+    do { s = dizi[Math.floor(Math.random() * dizi.length)]; } while (s === haric);
+    return s;
+  }
+
+  function mesaj(metin, hata) {
+    durum.textContent = metin;
+    durum.className = hata ? "hata" : "";
+  }
+
+  function modelYukle() {
+    if (modelHazir) return Promise.resolve();
+    if (!window.faceapi) {
+      return Promise.reject(new Error("Yüz kütüphanesi yüklenemedi. İnternete bağlı mısın?"));
+    }
+    mesaj("Yüz modeli iniyor, bi dakka...");
+    return Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(AGIRLIK_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(AGIRLIK_URL)
+    ]).then(function () { modelHazir = true; });
+  }
+
+  function kameraAc() {
+    if (akim) { akim.getTracks().forEach(function (t) { t.stop(); }); }
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: yonlenme, width: { ideal: 960 }, height: { ideal: 720 } },
+      audio: false
+    }).then(function (s) {
+      akim = s;
+      video.srcObject = s;
+      video.classList.toggle("arka", yonlenme === "environment");
+      return new Promise(function (coz) {
+        video.onloadedmetadata = function () { video.play(); coz(); };
+      });
+    }).then(function () {
+      var w = video.videoWidth, h = video.videoHeight;
+      tuval.width = w; tuval.height = h;
+      document.getElementById("sahne").style.aspectRatio = w + " / " + h;
+    });
+  }
+
+  function baslat() {
+    baslaBtn.disabled = true;
+    modelYukle()
+      .then(function () { mesaj("Kamera açılıyor..."); return kameraAc(); })
+      .then(function () {
+        perde.classList.add("gizli");
+        kontroller.hidden = false;
+        mesaj("Kafanı göster bakalım.");
+        if (!calisiyor) { calisiyor = true; dongu(); }
+      })
+      .catch(function (e) {
+        baslaBtn.disabled = false;
+        var m = "Olmadı abi: " + (e && e.message ? e.message : e);
+        if (e && e.name === "NotAllowedError") m = "Kamera izni vermedin. Tarayıcının adres çubuğundan izin ver, sonra tekrar bas.";
+        if (e && e.name === "NotFoundError") m = "Kamera bulamadım. Takılı mı, başka uygulama mı kullanıyor?";
+        mesaj(m, true);
+      });
+  }
+
+  // Yuvarlak köşeli kutu
+  function yuvarla(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function satirlaraBol(metin, maxGenislik) {
+    var kelimeler = metin.split(" ");
+    var satirlar = [], satir = "";
+    kelimeler.forEach(function (k) {
+      var deneme = satir ? satir + " " + k : k;
+      if (ctx.measureText(deneme).width > maxGenislik && satir) {
+        satirlar.push(satir); satir = k;
+      } else { satir = deneme; }
+    });
+    if (satir) satirlar.push(satir);
+    return satirlar;
+  }
+
+  function koseler(x, y, w, h, uzun) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + uzun); ctx.lineTo(x, y); ctx.lineTo(x + uzun, y);
+    ctx.moveTo(x + w - uzun, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + uzun);
+    ctx.moveTo(x + w, y + h - uzun); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - uzun, y + h);
+    ctx.moveTo(x + uzun, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - uzun);
+    ctx.stroke();
+  }
+
+  function ciz(tespitler) {
+    var W = tuval.width, H = tuval.height;
+    ctx.clearRect(0, 0, W, H);
+    var olcek = W / 640;
+
+    tespitler.forEach(function (t) {
+      var kutu = t.detection.box;
+      // video aynalandığı için x'i çeviriyoruz
+      var x = W - (kutu.x + kutu.width);
+      var y = kutu.y, w = kutu.width, h = kutu.height;
+
+      if (fotoAcik && yuzFoto.complete && yuzFoto.naturalWidth) {
+        // yüzün üstüne oval kırpılmış foto yerleştir
+        var cx = x + w / 2, cy = y + h / 2;
+        var rx = w * 0.62, ry = h * 0.74;
+        var oran = yuzFoto.naturalWidth / yuzFoto.naturalHeight;
+        var ih = ry * 2.1, iw = ih * oran;
+        if (iw < rx * 2.1) { iw = rx * 2.1; ih = iw / oran; }
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(yuzFoto, cx - iw / 2, cy - ih / 2, iw, ih);
+        ctx.restore();
+        ctx.lineWidth = 3 * olcek;
+        ctx.strokeStyle = "#efe8d8";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      ctx.lineWidth = 4 * olcek;
+      ctx.strokeStyle = "#ffcf1f";
+      ctx.lineJoin = "miter";
+      koseler(x, y, w, h, Math.min(w, h) * 0.22);
+
+      // ifade etiketi (kutunun üst sol köşesine)
+      var etiket = ISIMLER[t.ifade] + " %" + Math.round(t.guven * 100);
+      var ef = Math.max(13, 15 * olcek);
+      ctx.font = "700 " + ef + "px Archivo, Arial, sans-serif";
+      var ew = ctx.measureText(etiket).width + 14 * olcek;
+      var eh = ef + 10 * olcek;
+      ctx.fillStyle = "#ffcf1f";
+      ctx.fillRect(x, y + h, ew, eh);
+      ctx.fillStyle = "#1d1e21";
+      ctx.textBaseline = "middle";
+      ctx.fillText(etiket, x + 7 * olcek, y + h + eh / 2);
+
+      // racon balonu
+      var bf = Math.max(14, 20 * olcek);
+      ctx.font = "400 " + bf + "px 'Archivo Black', Impact, Arial, sans-serif";
+      var maxW = Math.min(Math.max(w * 1.7, 220 * olcek), W * 0.8);
+      var satirlar = satirlaraBol(t.laf, maxW - 24 * olcek);
+      var enGenis = 0;
+      satirlar.forEach(function (s) { enGenis = Math.max(enGenis, ctx.measureText(s).width); });
+      var bw = enGenis + 24 * olcek;
+      var satirH = bf * 1.25;
+      var bh = satirlar.length * satirH + 18 * olcek;
+      var bx = x + w / 2 - bw / 2;
+      bx = Math.max(6, Math.min(bx, W - bw - 6));
+      var by = y - bh - 16 * olcek;
+      var altta = false;
+      if (by < 6) { by = y + h + eh + 10 * olcek; altta = true; }
+      by = Math.min(by, H - bh - 6);
+
+      ctx.fillStyle = "#efe8d8";
+      yuvarla(bx, by, bw, bh, 6 * olcek);
+      ctx.fill();
+      ctx.lineWidth = 3 * olcek;
+      ctx.strokeStyle = "#e5402e";
+      ctx.stroke();
+
+      // kuyruk
+      if (!altta) {
+        var kx = Math.max(bx + 14 * olcek, Math.min(x + w / 2, bx + bw - 14 * olcek));
+        ctx.beginPath();
+        ctx.moveTo(kx - 9 * olcek, by + bh - 1);
+        ctx.lineTo(kx, by + bh + 13 * olcek);
+        ctx.lineTo(kx + 9 * olcek, by + bh - 1);
+        ctx.closePath();
+        ctx.fillStyle = "#efe8d8";
+        ctx.fill();
+        ctx.strokeStyle = "#e5402e";
+        ctx.stroke();
+        ctx.fillRect(kx - 8 * olcek, by + bh - 3, 16 * olcek, 4);
+      }
+
+      ctx.fillStyle = "#1d1e21";
+      ctx.textBaseline = "top";
+      satirlar.forEach(function (s, i) {
+        ctx.fillText(s, bx + 12 * olcek, by + 9 * olcek + i * satirH);
+      });
+    });
+  }
+
+  // Yüzleri soldan sağa sırala, her sıraya sabit bir laf tut
+  function durumuGuncelle(sonuclar) {
+    var simdi = Date.now();
+    sonuclar.sort(function (a, b) { return a.detection.box.x - b.detection.box.x; });
+
+    return sonuclar.map(function (r, i) {
+      var en = "neutral", p = 0;
+      Object.keys(r.expressions).forEach(function (k) {
+        if (r.expressions[k] > p) { p = r.expressions[k]; en = k; }
+      });
+
+      var d = yuzler[i] || (yuzler[i] = { ifade: en, aday: en, adaySayac: 0, laf: rastgele(LAFLAR[en]), zaman: simdi });
+
+      if (en !== d.ifade) {
+        if (en === d.aday) { d.adaySayac++; } else { d.aday = en; d.adaySayac = 1; }
+        if (d.adaySayac >= 3) {
+          d.ifade = en; d.laf = rastgele(LAFLAR[en]); d.zaman = simdi; d.adaySayac = 0;
+        }
+      } else {
+        d.adaySayac = 0;
+        if (simdi - d.zaman > 6000) { d.laf = rastgele(LAFLAR[d.ifade], d.laf); d.zaman = simdi; }
+      }
+
+      return { detection: r.detection, ifade: d.ifade, guven: r.expressions[d.ifade], laf: d.laf };
+    });
+  }
+
+  var secenek;
+  function dongu() {
+    if (!secenek) secenek = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+    if (video.readyState >= 2 && !video.paused) {
+      faceapi.detectAllFaces(video, secenek).withFaceExpressions().then(function (sonuclar) {
+        yuzler.length = sonuclar.length;
+        ciz(durumuGuncelle(sonuclar));
+        if (sonuclar.length === 0) mesaj("Yüz yok, kimse yok. Kameraya bak lan.");
+        else if (sonuclar.length === 1) mesaj("1 kafa var, gözümün önünde.");
+        else mesaj(sonuclar.length + " kafa var, hepsi gözümün önünde.");
+        setTimeout(dongu, 120);
+      }).catch(function () { setTimeout(dongu, 500); });
+    } else {
+      setTimeout(dongu, 200);
+    }
+  }
+
+  fotoAcBtn.addEventListener("click", function () {
+    fotoAcik = !fotoAcik;
+    fotoAcBtn.textContent = "Foto yüzü: " + (fotoAcik ? "açık" : "kapalı");
+    fotoAcBtn.setAttribute("aria-pressed", String(fotoAcik));
+  });
+
+  fotoSecBtn.addEventListener("click", function () { dosya.click(); });
+
+  // Seçilen fotoda yüz varsa sadece yüzü kes, yoksa fotoyu olduğu gibi kullan
+  dosya.addEventListener("change", function () {
+    var f = dosya.files && dosya.files[0];
+    if (!f) return;
+    var url = URL.createObjectURL(f);
+    var img = new Image();
+    img.onload = function () {
+      faceapi.detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+        .then(function (t) {
+          if (!t) { yuzFoto = img; mesaj("Fotoda yüz bulamadım, fotoyu olduğu gibi koydum."); return; }
+          var b = t.box, m = 0.25;
+          var sx = Math.max(0, b.x - b.width * m), sy = Math.max(0, b.y - b.height * m);
+          var sw = Math.min(img.naturalWidth - sx, b.width * (1 + 2 * m));
+          var sh = Math.min(img.naturalHeight - sy, b.height * (1 + 2 * m));
+          var c = document.createElement("canvas");
+          c.width = Math.round(sw); c.height = Math.round(sh);
+          c.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+          var yeni = new Image();
+          yeni.onload = function () { yuzFoto = yeni; fotoAcik = true; fotoAcBtn.textContent = "Foto yüzü: açık"; mesaj("Yeni foto yüzü hazır."); };
+          yeni.src = c.toDataURL("image/jpeg", 0.9);
+        });
+    };
+    img.src = url;
+    dosya.value = "";
+  });
+
+  baslaBtn.addEventListener("click", baslat);
+  cevirBtn.addEventListener("click", function () {
+    yonlenme = yonlenme === "user" ? "environment" : "user";
+    kameraAc().catch(function (e) {
+      yonlenme = yonlenme === "user" ? "environment" : "user";
+      mesaj("Kamera çevrilemedi: " + e.message, true);
+    });
+  });
+})();
+</script>
+</body>
+</html>

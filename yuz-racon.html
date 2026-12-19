@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Suratına Racon</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@500;700&display=swap&subset=latin-ext" rel="stylesheet">
+<style>
+  :root {
+    --asfalt: #1d1e21;
+    --beton: #2c2d31;
+    --tabela: #ffcf1f;
+    --kirmizi: #e5402e;
+    --kemik: #efe8d8;
+    --soluk: #9a968b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--asfalt); color: var(--kemik); }
+  body {
+    font-family: "Archivo", "Segoe UI", Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 14px 40px;
+  }
+  header { width: 100%; max-width: 900px; margin-bottom: 14px; }
+  h1 {
+    font-family: "Archivo Black", Impact, "Arial Black", sans-serif;
+    font-size: clamp(2.2rem, 8vw, 4.4rem);
+    line-height: 0.95;
+    margin: 0;
+    letter-spacing: -0.02em;
+    color: var(--tabela);
+    transform: rotate(-1.5deg);
+    transform-origin: left center;
+    text-shadow: 3px 3px 0 var(--kirmizi);
+  }
+  header p { margin: 12px 0 0; color: var(--soluk); max-width: 52ch; }
+
+  .sahne {
+    position: relative;
+    width: 100%;
+    max-width: 900px;
+    aspect-ratio: 4 / 3;
+    background: var(--beton);
+    border: 4px solid var(--tabela);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .sahne video, .sahne canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+  }
+  video { transform: scaleX(-1); }
+  video.arka { transform: none; }
+
+  .perde {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; padding: 24px; text-align: center;
+    background: var(--beton);
+  }
+  .perde.gizli { display: none; }
+  .perde strong {
+    font-family: "Archivo Black", Impact, sans-serif;
+    font-size: clamp(1.2rem, 4vw, 1.8rem);
+    font-weight: 400;
+  }
+
+  button {
+    font: inherit;
+    font-family: "Archivo Black", Impact, sans-serif;
+    font-size: 1rem;
+    background: var(--tabela);
+    color: var(--asfalt);
+    border: 0;
+    border-radius: 3px;
+    padding: 12px 22px;
+    cursor: pointer;
+    box-shadow: 4px 4px 0 var(--kirmizi);
+  }
+  button:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--kirmizi); }
+  button:focus-visible { outline: 3px solid var(--kemik); outline-offset: 3px; }
+  button.ikincil { background: transparent; color: var(--kemik); box-shadow: none; border: 2px solid var(--soluk); }
+
+  .alt {
+    width: 100%; max-width: 900px;
+    display: flex; flex-wrap: wrap; gap: 12px;
+    align-items: center; justify-content: space-between;
+    margin-top: 14px;
+  }
+  #durum { margin: 0; color: var(--soluk); min-height: 1.4em; }
+  #durum.hata { color: var(--kirmizi); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Suratına<br>racon</h1>
+  <p>Kamerayı aç, suratını göster. Yüzündeki ifadeye bakıp sana racon keser. Birden fazla kişi olursa herkese ayrı ayrı.</p>
+</header>
+
+<div class="sahne" id="sahne">
+  <video id="video" playsinline muted></video>
+  <canvas id="tuval"></canvas>
+  <div class="perde" id="perde">
+    <strong>Önce kamerayı açman lazım abi.</strong>
+    <button id="basla">Kamerayı aç</button>
+  </div>
+</div>
+
+<div class="alt">
+  <p id="durum" role="status">Hazır, bekliyorum.</p>
+  <button class="ikincil" id="cevir" hidden>Kamerayı çevir</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+(function () {
+  var AGIRLIK_URL = "https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights";
+
+  var video = document.getElementById("video");
+  var tuval = document.getElementById("tuval");
+  var ctx = tuval.getContext("2d");
+  var perde = document.getElementById("perde");
+  var durum = document.getElementById("durum");
+  var baslaBtn = document.getElementById("basla");
+  var cevirBtn = document.getElementById("cevir");
+
+  var ISIMLER = {
+    neutral: "Suratsız", happy: "Neşeli", sad: "Üzgün", angry: "Kızgın",
+    fearful: "Korkmuş", disgusted: "Tiksinmiş", surprised: "Şaşkın"
+  };
+
+  var LAFLAR = {
+    neutral: [
+      "Ne bakıyon ulan öyle suratsız suratsız?",
+      "Yüzün taş gibi lan, ne düşünüyon?",
+      "Konuş lan, dilini mi yuttun?",
+      "Bakışlar yerinde, racon tamam abi."
+    ],
+    happy: [
+      "Ne gülüyon hıyar, şaka mı yapıyoz burada?",
+      "Bu neşe nereden, hayırdır kerata?",
+      "Gül gül, ama racon bende kalsın.",
+      "Tatlı tatlı sırıtma lan, kanıma giriyon."
+    ],
+    sad: [
+      "Ağlama lan, erkek adam dik durur.",
+      "Surat asıldı, kim dokundu sana, söyle.",
+      "Bu surat da ne öyle, düzel ulan.",
+      "Mendil mi lazım zıpçıktı, ver de uzatayım."
+    ],
+    angry: [
+      "Sakin ol aslanım, burası tahta kılıç yeri değil.",
+      "Kime kızıyon lan, göstereyim ben sana!",
+      "Kaşlar çatıldı, ortam gerildi ulan.",
+      "Dişini sıkma lan, çenen kırılır."
+    ],
+    fearful: [
+      "Korkma lan, ısırmam, yeminle.",
+      "Titriyon mu hıyar? Racon kesemeyeceksen girme.",
+      "Ne korkuyon, hayalet mi gördün?",
+      "Rengin attı kerata, otur bi su iç."
+    ],
+    disgusted: [
+      "Ne buruşturuyon suratı, kokan sen misin?",
+      "Beğenmediysen çık git abi, kapı orda.",
+      "Ağzını bozma, bozarım ben de.",
+      "O ne surat lan, limon mu yedin?"
+    ],
+    surprised: [
+      "Ne şaşırıyon lan, yeni mi gördün hıyar?",
+      "Çenen düştü, topla şunu abi.",
+      "Hayırdır kerata, ağzın açık kaldı.",
+      "Gözlerini devirme, yerinde dursun."
+    ]
+  };
+
+  var yonlenme = "user";
+  var akim = null;
+  var modelHazir = false;
+  var calisiyor = false;
+  var yuzler = []; // her yüz için sabit tutulan durum
+
+  function rastgele(dizi, haric) {
+    if (dizi.length === 1) return dizi[0];
+    var s;
+    do { s = dizi[Math.floor(Math.random() * dizi.length)]; } while (s === haric);
+    return s;
+  }
+
+  function mesaj(metin, hata) {
+    durum.textContent = metin;
+    durum.className = hata ? "hata" : "";
+  }
+
+  function modelYukle() {
+    if (modelHazir) return Promise.resolve();
+    if (!window.faceapi) {
+      return Promise.reject(new Error("Yüz kütüphanesi yüklenemedi. İnternete bağlı mısın?"));
+    }
+    mesaj("Yüz modeli iniyor, bi dakka...");
+    return Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(AGIRLIK_URL),
+      faceapi.nets.faceExpressionNet.loadFromUri(AGIRLIK_URL)
+    ]).then(function () { modelHazir = true; });
+  }
+
+  function kameraAc() {
+    if (akim) { akim.getTracks().forEach(function (t) { t.stop(); }); }
+    return navigator.mediaDevices.getUserMedia({
+      video: { facingMode: yonlenme, width: { ideal: 960 }, height: { ideal: 720 } },
+      audio: false
+    }).then(function (s) {
+      akim = s;
+      video.srcObject = s;
+      video.classList.toggle("arka", yonlenme === "environment");
+      return new Promise(function (coz) {
+        video.onloadedmetadata = function () { video.play(); coz(); };
+      });
+    }).then(function () {
+      var w = video.videoWidth, h = video.videoHeight;
+      tuval.width = w; tuval.height = h;
+      document.getElementById("sahne").style.aspectRatio = w + " / " + h;
+    });
+  }
+
+  function baslat() {
+    baslaBtn.disabled = true;
+    modelYukle()
+      .then(function () { mesaj("Kamera açılıyor..."); return kameraAc(); })
+      .then(function () {
+        perde.classList.add("gizli");
+        cevirBtn.hidden = false;
+        mesaj("Kafanı göster bakalım.");
+        if (!calisiyor) { calisiyor = true; dongu(); }
+      })
+      .catch(function (e) {
+        baslaBtn.disabled = false;
+        var m = "Olmadı abi: " + (e && e.message ? e.message : e);
+        if (e && e.name === "NotAllowedError") m = "Kamera izni vermedin. Tarayıcının adres çubuğundan izin ver, sonra tekrar bas.";
+        if (e && e.name === "NotFoundError") m = "Kamera bulamadım. Takılı mı, başka uygulama mı kullanıyor?";
+        mesaj(m, true);
+      });
+  }
+
+  // Yuvarlak köşeli kutu
+  function yuvarla(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function satirlaraBol(metin, maxGenislik) {
+    var kelimeler = metin.split(" ");
+    var satirlar = [], satir = "";
+    kelimeler.forEach(function (k) {
+      var deneme = satir ? satir + " " + k : k;
+      if (ctx.measureText(deneme).width > maxGenislik && satir) {
+        satirlar.push(satir); satir = k;
+      } else { satir = deneme; }
+    });
+    if (satir) satirlar.push(satir);
+    return satirlar;
+  }
+
+  function koseler(x, y, w, h, uzun) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + uzun); ctx.lineTo(x, y); ctx.lineTo(x + uzun, y);
+    ctx.moveTo(x + w - uzun, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + uzun);
+    ctx.moveTo(x + w, y + h - uzun); ctx.lineTo(x + w, y + h); ctx.lineTo(x + w - uzun, y + h);
+    ctx.moveTo(x + uzun, y + h); ctx.lineTo(x, y + h); ctx.lineTo(x, y + h - uzun);
+    ctx.stroke();
+  }
+
+  function ciz(tespitler) {
+    var W = tuval.width, H = tuval.height;
+    ctx.clearRect(0, 0, W, H);
+    var olcek = W / 640;
+
+    tespitler.forEach(function (t) {
+      var kutu = t.detection.box;
+      // video aynalandığı için x'i çeviriyoruz
+      var x = W - (kutu.x + kutu.width);
+      var y = kutu.y, w = kutu.width, h = kutu.height;
+
+      ctx.lineWidth = 4 * olcek;
+      ctx.strokeStyle = "#ffcf1f";
+      ctx.lineJoin = "miter";
+      koseler(x, y, w, h, Math.min(w, h) * 0.22);
+
+      // ifade etiketi (kutunun üst sol köşesine)
+      var etiket = ISIMLER[t.ifade] + " %" + Math.round(t.guven * 100);
+      var ef = Math.max(13, 15 * olcek);
+      ctx.font = "700 " + ef + "px Archivo, Arial, sans-serif";
+      var ew = ctx.measureText(etiket).width + 14 * olcek;
+      var eh = ef + 10 * olcek;
+      ctx.fillStyle = "#ffcf1f";
+      ctx.fillRect(x, y + h, ew, eh);
+      ctx.fillStyle = "#1d1e21";
+      ctx.textBaseline = "middle";
+      ctx.fillText(etiket, x + 7 * olcek, y + h + eh / 2);
+
+      // racon balonu
+      var bf = Math.max(14, 20 * olcek);
+      ctx.font = "400 " + bf + "px 'Archivo Black', Impact, Arial, sans-serif";
+      var maxW = Math.min(Math.max(w * 1.7, 220 * olcek), W * 0.8);
+      var satirlar = satirlaraBol(t.laf, maxW - 24 * olcek);
+      var enGenis = 0;
+      satirlar.forEach(function (s) { enGenis = Math.max(enGenis, ctx.measureText(s).width); });
+      var bw = enGenis + 24 * olcek;
+      var satirH = bf * 1.25;
+      var bh = satirlar.length * satirH + 18 * olcek;
+      var bx = x + w / 2 - bw / 2;
+      bx = Math.max(6, Math.min(bx, W - bw - 6));
+      var by = y - bh - 16 * olcek;
+      var altta = false;
+      if (by < 6) { by = y + h + eh + 10 * olcek; altta = true; }
+      by = Math.min(by, H - bh - 6);
+
+      ctx.fillStyle = "#efe8d8";
+      yuvarla(bx, by, bw, bh, 6 * olcek);
+      ctx.fill();
+      ctx.lineWidth = 3 * olcek;
+      ctx.strokeStyle = "#e5402e";
+      ctx.stroke();
+
+      // kuyruk
+      if (!altta) {
+        var kx = Math.max(bx + 14 * olcek, Math.min(x + w / 2, bx + bw - 14 * olcek));
+        ctx.beginPath();
+        ctx.moveTo(kx - 9 * olcek, by + bh - 1);
+        ctx.lineTo(kx, by + bh + 13 * olcek);
+        ctx.lineTo(kx + 9 * olcek, by + bh - 1);
+        ctx.closePath();
+        ctx.fillStyle = "#efe8d8";
+        ctx.fill();
+        ctx.strokeStyle = "#e5402e";
+        ctx.stroke();
+        ctx.fillRect(kx - 8 * olcek, by + bh - 3, 16 * olcek, 4);
+      }
+
+      ctx.fillStyle = "#1d1e21";
+      ctx.textBaseline = "top";
+      satirlar.forEach(function (s, i) {
+        ctx.fillText(s, bx + 12 * olcek, by + 9 * olcek + i * satirH);
+      });
+    });
+  }
+
+  // Yüzleri soldan sağa sırala, her sıraya sabit bir laf tut
+  function durumuGuncelle(sonuclar) {
+    var simdi = Date.now();
+    sonuclar.sort(function (a, b) { return a.detection.box.x - b.detection.box.x; });
+
+    return sonuclar.map(function (r, i) {
+      var en = "neutral", p = 0;
+      Object.keys(r.expressions).forEach(function (k) {
+        if (r.expressions[k] > p) { p = r.expressions[k]; en = k; }
+      });
+
+      var d = yuzler[i] || (yuzler[i] = { ifade: en, aday: en, adaySayac: 0, laf: rastgele(LAFLAR[en]), zaman: simdi });
+
+      if (en !== d.ifade) {
+        if (en === d.aday) { d.adaySayac++; } else { d.aday = en; d.adaySayac = 1; }
+        if (d.adaySayac >= 3) {
+          d.ifade = en; d.laf = rastgele(LAFLAR[en]); d.zaman = simdi; d.adaySayac = 0;
+        }
+      } else {
+        d.adaySayac = 0;
+        if (simdi - d.zaman > 6000) { d.laf = rastgele(LAFLAR[d.ifade], d.laf); d.zaman = simdi; }
+      }
+
+      return { detection: r.detection, ifade: d.ifade, guven: r.expressions[d.ifade], laf: d.laf };
+    });
+  }
+
+  var secenek;
+  function dongu() {
+    if (!secenek) secenek = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+    if (video.readyState >= 2 && !video.paused) {
+      faceapi.detectAllFaces(video, secenek).withFaceExpressions().then(function (sonuclar) {
+        yuzler.length = sonuclar.length;
+        ciz(durumuGuncelle(sonuclar));
+        if (sonuclar.length === 0) mesaj("Yüz yok, kimse yok. Kameraya bak lan.");
+        else if (sonuclar.length === 1) mesaj("1 kafa var, gözümün önünde.");
+        else mesaj(sonuclar.length + " kafa var, hepsi gözümün önünde.");
+        setTimeout(dongu, 120);
+      }).catch(function () { setTimeout(dongu, 500); });
+    } else {
+      setTimeout(dongu, 200);
+    }
+  }
+
+  baslaBtn.addEventListener("click", baslat);
+  cevirBtn.addEventListener("click", function () {
+    yonlenme = yonlenme === "user" ? "environment" : "user";
+    kameraAc().catch(function (e) {
+      yonlenme = yonlenme === "user" ? "environment" : "user";
+      mesaj("Kamera çevrilemedi: " + e.message, true);
+    });
+  });
+})();
+</script>
+</body>
+</html>
